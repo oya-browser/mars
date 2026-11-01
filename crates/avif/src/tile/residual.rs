@@ -2,6 +2,7 @@
 use super::constants::{BLOCK_64X64, MAX_TX_DIM, MI_SIZE, TX_4X4, TX_16X32, TX_32X16, TX_32X32};
 use super::decoder::TileDecoder;
 use super::lr::plane_subsampling;
+use super::samples::TxAt;
 use super::tables::{
     MAX_TX_SIZE_RECT, NUM_4X4_BLOCKS_HIGH, NUM_4X4_BLOCKS_WIDE, SUBSAMPLED_SIZE, TX_HEIGHT,
     TX_WIDTH,
@@ -61,7 +62,7 @@ impl<'a> TileDecoder<'a> {
         Ok(())
     }
 
-    /** transform_block(plane, baseX, baseY, txSz, x, y): one transform block at a 4x4 offset from the base. Blocks that start past the frame edge are skipped. */
+    /** transform_block(plane, baseX, baseY, txSz, x, y): one transform block at a 4x4 offset from the base. Blocks that start past the frame edge are skipped. The block is predicted, its residual is read and added, and its edges are recorded for the blocks after it. */
     fn transform_block(
         &mut self,
         plane: usize,
@@ -74,32 +75,56 @@ impl<'a> TileDecoder<'a> {
         let start_x = base_x + MI_SIZE * x;
         let start_y = base_y + MI_SIZE * y;
         let (sub_x, sub_y) = plane_subsampling(self.seq, plane);
-        let row = (start_y << sub_y) >> TX_UNIT_LOG2;
-        let col = (start_x << sub_x) >> TX_UNIT_LOG2;
-        let sb_mask = self.sb_mi() - 1;
-        let sub_row = row & sb_mask;
-        let sub_col = col & sb_mask;
-        let step_x = (TX_WIDTH[tx_size] as usize) >> TX_UNIT_LOG2;
-        let step_y = (TX_HEIGHT[tx_size] as usize) >> TX_UNIT_LOG2;
         let max_x = (self.mi_cols() * MI_SIZE) >> sub_x;
         let max_y = (self.mi_rows() * MI_SIZE) >> sub_y;
         if start_x >= max_x || start_y >= max_y {
             return Ok(());
         }
+        let at = TxAt {
+            plane,
+            start_x,
+            start_y,
+            x,
+            y,
+            tx_size,
+        };
+        self.predict_intra_tx(at);
         if plane == 0 {
-            self.blk.max_luma_w = start_x + step_x * MI_SIZE;
-            self.blk.max_luma_h = start_y + step_y * MI_SIZE;
+            self.blk.max_luma_w = start_x + (TX_WIDTH[tx_size] as usize);
+            self.blk.max_luma_h = start_y + (TX_HEIGHT[tx_size] as usize);
         }
-        if !self.blk.skip {
-            self.coeffs(plane, start_x, start_y, tx_size)?;
+        let coded = if self.blk.skip {
+            None
+        } else {
+            self.coeffs(plane, start_x, start_y, tx_size)?
+        };
+        if let Some(coded) = coded {
+            self.reconstruct_tx(at, &coded);
         }
+        self.record_transform_block(at, sub_x, sub_y);
+        Ok(())
+    }
+
+    /** The edges a transform block leaves for later blocks: its 4x4 units are marked decoded for intra prediction, and its size is recorded for the loop filter. */
+    fn record_transform_block(&mut self, at: TxAt, sub_x: usize, sub_y: usize) {
+        let row = (at.start_y << sub_y) >> TX_UNIT_LOG2;
+        let col = (at.start_x << sub_x) >> TX_UNIT_LOG2;
+        let sb_mask = self.sb_mi() - 1;
+        let sub_row = (row & sb_mask) >> sub_y;
+        let sub_col = (col & sb_mask) >> sub_x;
+        let step_x = (TX_WIDTH[at.tx_size] as usize) >> TX_UNIT_LOG2;
+        let step_y = (TX_HEIGHT[at.tx_size] as usize) >> TX_UNIT_LOG2;
         for i in 0..step_y {
             for j in 0..step_x {
-                let (dy, dx) = ((sub_row >> sub_y) + i, (sub_col >> sub_x) + j);
-                self.decoded.set(plane, dy as isize, dx as isize, true);
+                self.decoded.set(
+                    at.plane,
+                    (sub_row + i) as isize,
+                    (sub_col + j) as isize,
+                    true,
+                );
             }
         }
-        Ok(())
+        self.fs.lf_tx[at.plane].fill(row >> sub_y, col >> sub_x, step_y, step_x, at.tx_size as u8);
     }
 
     /** get_tx_size(plane, txSz): luma keeps its transform; chroma uses the largest rectangle for its residual block, capped at 32 samples. */

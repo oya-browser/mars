@@ -474,6 +474,9 @@ dependencies = [
 [[package]]
 name = "mars-avif"
 version = "0.1.0"
+dependencies = [
+ "jpeg-decoder",
+]
 
 [[package]]
 name = "mars-core"

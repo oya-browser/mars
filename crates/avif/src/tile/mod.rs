@@ -14,6 +14,7 @@ mod lr;
 mod palette;
 mod partition;
 mod residual;
+mod samples;
 mod scan;
 mod scan_tables;
 mod state;

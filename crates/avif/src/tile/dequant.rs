@@ -5,7 +5,6 @@ use super::constants::{
     TX_64X64,
 };
 use super::decoder::TileDecoder;
-use super::state::TxBlock;
 use super::tables::{AC_QLOOKUP, DC_QLOOKUP, TX_HEIGHT, TX_WIDTH};
 use crate::av1::SEG_LVL_ALT_Q;
 use crate::error::{Error, Result};
@@ -29,15 +28,13 @@ impl<'a> TileDecoder<'a> {
         base
     }
 
-    /** Store the dequantised, non-zero coefficients of the transform block just read, in raster order over its adjusted size. */
-    pub(super) fn push_dequantised(
-        &mut self,
+    /** The dequantised, non-zero coefficients of the transform block just read, as (raster position, value) pairs over its coded size (spec 7.12.3 step 1). */
+    pub(super) fn dequantise(
+        &self,
         plane: usize,
-        x: usize,
-        y: usize,
         tx: usize,
         tx_type: u8,
-    ) -> Result<()> {
+    ) -> Result<Vec<(u16, i32)>> {
         self.refuse_quantizer_matrix(plane, tx_type)?;
         let (dc_q, ac_q) = self.quantisers(plane);
         let bd = u32::from(self.seq.color.bit_depth);
@@ -59,15 +56,7 @@ impl<'a> TileDecoder<'a> {
             let value = if product < 0 { -magnitude } else { magnitude };
             coeffs.push((pos as u16, value.clamp(-limit, limit - 1) as i32));
         }
-        self.fs.tx_blocks.push(TxBlock {
-            plane: plane as u8,
-            x: x as u32,
-            y: y as u32,
-            tx_size: tx as u8,
-            tx_type,
-            coeffs,
-        });
-        Ok(())
+        Ok(coeffs)
     }
 
     /** Quantiser matrices change the step of each coefficient, and their tables are not carried yet, so a block that would use one is refused rather than decoded wrongly. */

@@ -18,6 +18,11 @@ impl BlockDecoded {
         }
     }
 
+    /** Whether a 4x4 unit of one plane at (y, x) is decoded; -1 names the border, which is decoded only on the row above and the column to the left. */
+    pub(crate) fn get(&self, plane: usize, y: isize, x: isize) -> bool {
+        self.flags[Self::slot(plane, y, x)]
+    }
+
     /** Set the flag of a 4x4 unit at (y, x), where either index may be -1 for the border. */
     pub(crate) fn set(&mut self, plane: usize, y: isize, x: isize, value: bool) {
         let slot = Self::slot(plane, y, x);

@@ -90,6 +90,7 @@ pub(crate) struct Sequence {
     pub(crate) enable_cdef: bool,
     pub(crate) enable_restoration: bool,
     pub(crate) enable_filter_intra: bool,
+    pub(crate) enable_intra_edge_filter: bool,
     pub(crate) film_grain_params_present: bool,
     pub(crate) color: ColorConfig,
 }
@@ -145,6 +146,7 @@ impl Sequence {
             enable_cdef: false,
             enable_restoration: false,
             enable_filter_intra: false,
+            enable_intra_edge_filter: false,
             film_grain_params_present: false,
             color: ColorConfig {
                 bit_depth: BITS_8,
@@ -245,7 +247,7 @@ fn read_frame_limits(r: &mut BitReader<'_>, seq: &mut Sequence) -> Result<()> {
 fn read_tools(r: &mut BitReader<'_>, seq: &mut Sequence) -> Result<()> {
     seq.use_128x128_superblock = r.flag()?;
     seq.enable_filter_intra = r.flag()?;
-    r.flag()?; // enable_intra_edge_filter
+    seq.enable_intra_edge_filter = r.flag()?;
     if !seq.reduced_still_picture_header {
         read_inter_tools(r, seq)?;
     }

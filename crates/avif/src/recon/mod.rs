@@ -1,20 +1,17 @@
-/** Sample reconstruction for intra frames (spec 7.13 inverse transforms, with the 7.12.3 residual set-up in a later stage): the 1-D and 2-D inverse transforms of every transform size and type, built from the specification's butterfly steps. */
-#[allow(dead_code)]
+/** Sample reconstruction for intra frames (spec 7.11.2 intra prediction, 7.12.3 dequantise and add, 7.13 inverse transforms): the per-plane sample buffers, the 1-D and 2-D inverse transforms, and the predictors. Everything here works on plain values and buffers, so the tile syntax calls it and tests can drive it alone. */
 mod adst;
-#[allow(dead_code)]
 mod butterfly;
-#[allow(dead_code)]
 mod dct;
-#[allow(dead_code)]
 pub(crate) mod identity;
-#[allow(dead_code)]
+pub(crate) mod intra;
 pub(crate) mod inverse;
-#[allow(dead_code)]
 mod math;
-#[allow(dead_code)]
+mod plane;
+mod reconstruct;
 mod tables;
-#[allow(dead_code)]
 mod txkind;
 
+pub(crate) use plane::Plane;
+pub(crate) use reconstruct::{ResidualSpec, reconstruct};
 #[cfg(test)]
 mod tests;

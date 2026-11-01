@@ -94,6 +94,34 @@ impl EdgeContexts {
     }
 }
 
+/** The transform size of each 4x4 unit of one plane (the spec's LoopfilterTxSizes), kept for the loop filter. Writes past the grid are clipped. */
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TxSizeGrid {
+    rows: usize,
+    cols: usize,
+    cells: Vec<u8>,
+}
+
+impl TxSizeGrid {
+    /** A grid of `rows` by `cols` units, every entry zero. */
+    pub(crate) fn new(rows: usize, cols: usize) -> Self {
+        Self {
+            rows,
+            cols,
+            cells: vec![0; rows * cols],
+        }
+    }
+
+    /** Record a transform size over a `h` by `w` run of units starting at (row, col), clipped to the grid. */
+    pub(crate) fn fill(&mut self, row: usize, col: usize, h: usize, w: usize, tx_size: u8) {
+        for r in row..(row + h).min(self.rows) {
+            for c in col..(col + w).min(self.cols) {
+                self.cells[r * self.cols + c] = tx_size;
+            }
+        }
+    }
+}
+
 /** The CDEF index of each 64x64 luma unit: -1 until a block with coefficients codes one, then the strength index. */
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct CdefGrid {

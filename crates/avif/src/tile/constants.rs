@@ -144,6 +144,9 @@ pub(crate) const SGR_PASSES: usize = 2;
 /** The segmentation feature for a skip block, and the segments addressable by a block's segment id. */
 pub(crate) const SEG_LVL_SKIP: usize = 6;
 
+/** Largest superblock in samples: planes are padded to a multiple of it. */
+pub(crate) const SB_SAMPLES: usize = 128;
+
 /** Superblock size in 4x4 units for the 64 and 128 superblock choices, and the 64-sample CDEF unit in 4x4 units. */
 pub(crate) const SB64_MI: usize = 16;
 pub(crate) const SB128_MI: usize = 32;

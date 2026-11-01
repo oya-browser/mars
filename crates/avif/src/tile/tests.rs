@@ -141,8 +141,10 @@ fn the_airbnb_modes_look_like_a_photograph() {
         y_modes.iter().filter(|&&n| n > 0).count() >= 4,
         "{y_modes:?}"
     );
-    assert!(!fs.tx_blocks.is_empty());
-    assert!(fs.tx_blocks.iter().all(|b| !b.coeffs.is_empty()));
+    assert!(
+        fs.planes[0].row(0).iter().any(|&v| v != 0),
+        "luma was not reconstructed"
+    );
 }
 
 /** Every scan order is a permutation of its block's positions, so each coefficient position is read exactly once. The one-dimensional types only occur in transforms up to 16 samples, as the transform sets allow. */
@@ -270,4 +272,89 @@ fn a_tile_group_splits_into_sized_tiles() {
         assert_eq!(tiles[1].data, &[0xCC]);
     })
     .unwrap();
+}
+
+/** The JPEG of the Airbnb picture, which the AVIF fixture was made from. It is decoded only here, to check the reconstruction against it. */
+const AIRBNB_JPEG: &[u8] = include_bytes!("../../tests/fixtures/airbnb-240.jpg");
+
+/** Peak signal-to-noise ratio of two equal-length 8-bit planes, in decibels. */
+fn psnr(got: &[f64], want: &[f64]) -> f64 {
+    let mse = got
+        .iter()
+        .zip(want)
+        .map(|(g, w)| (g - w).powi(2))
+        .sum::<f64>()
+        / got.len() as f64;
+    10.0 * (255.0f64 * 255.0 / mse).log10()
+}
+
+/** The luma of the JPEG as full-range Y (JFIF weights), one value per picture sample in raster order, with the picture's width and height. */
+fn jpeg_luma() -> (Vec<f64>, usize, usize) {
+    let mut decoder = jpeg_decoder::Decoder::new(AIRBNB_JPEG);
+    let rgb = decoder.decode().expect("the Airbnb JPEG decodes");
+    let info = decoder.info().expect("the JPEG has a header");
+    let luma = rgb
+        .chunks_exact(3)
+        .map(|p| 0.299 * f64::from(p[0]) + 0.587 * f64::from(p[1]) + 0.114 * f64::from(p[2]))
+        .collect();
+    (luma, usize::from(info.width), usize::from(info.height))
+}
+
+/** The Airbnb picture's luma, reconstructed before any loop filter, is within 25 dB of the JPEG of the same picture and has the same mean brightness. The JPEG is itself lossy, so this is a plausibility bound, not an exact match. */
+#[test]
+fn airbnb_luma_matches_the_jpeg_before_filters() {
+    let (fs, width, height) = with_frame(AIRBNB, |seq, hdr, groups| {
+        let fs = decode_frame(seq, hdr, groups).expect("the tiles decode");
+        (
+            fs,
+            hdr.size.frame_width as usize,
+            hdr.size.frame_height as usize,
+        )
+    })
+    .expect("the headers parse");
+    let (want, jw, jh) = jpeg_luma();
+    assert_eq!((jw, jh), (width, height));
+    let got: Vec<f64> = (0..height)
+        .flat_map(|y| (0..width).map(move |x| (x, y)))
+        .map(|(x, y)| f64::from(fs.planes[0].get(x, y)))
+        .collect();
+    let (mean_got, mean_want) = (mean(&got), mean(&want));
+    assert!(psnr(&got, &want) > 25.0, "PSNR {:.2} dB", psnr(&got, &want));
+    assert!(
+        (mean_got - mean_want).abs() < 2.0,
+        "means {mean_got:.1} vs {mean_want:.1}"
+    );
+}
+
+/** The mean of a list of samples. */
+fn mean(values: &[f64]) -> f64 {
+    values.iter().sum::<f64>() / values.len() as f64
+}
+
+/** The reconstructed luma of each fixture that decodes end to end has plausible brightness and no saturated stripe inside the picture: no full row at 0 or at the 8-bit maximum, which is what a dropped or mis-signed residual produces. The padding past the picture is decoded but not shown, so it is not checked. */
+#[test]
+fn reconstructed_planes_have_no_saturation_stripes() {
+    for (name, bytes) in SYNCED {
+        let (fs, width, height) = with_frame(bytes, |seq, hdr, groups| {
+            let fs = decode_frame(seq, hdr, groups).unwrap_or_else(|e| panic!("{name}: {e}"));
+            (
+                fs,
+                hdr.size.frame_width as usize,
+                hdr.size.frame_height as usize,
+            )
+        })
+        .expect("the headers parse");
+        let plane = &fs.planes[0];
+        let picture = |y: usize| (0..width).map(move |x| plane.get(x, y));
+        let total: f64 = (0..height).flat_map(picture).map(f64::from).sum();
+        let mean_luma = total / (width * height) as f64;
+        assert!(
+            (20.0..235.0).contains(&mean_luma),
+            "{name}: mean luma {mean_luma:.1}"
+        );
+        for y in 0..height {
+            let stripe = picture(y).all(|v| v == 0) || picture(y).all(|v| v == 255);
+            assert!(!stripe, "{name}: saturated row {y}");
+        }
+    }
 }

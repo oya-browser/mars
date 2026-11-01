@@ -1,9 +1,11 @@
-/** Inverse transform tests: each 1-D transform matches a floating-point reference within rounding, the 2-D transform of a DC-only block is flat and equals its hand-derived value, and the lossless transform has exact vectors. */
+/** Reconstruction tests: each 1-D transform matches a floating-point reference within rounding, the 2-D transform of a DC-only block is flat and equals its hand-derived value, the lossless transform has exact vectors, and the residual lands with the flips applied. */
 use super::adst;
 use super::dct;
 use super::identity;
 use super::inverse::{Geometry, inverse_2d};
+use super::reconstruct::add_residual;
 use super::txkind::tx_kinds;
+use super::{Plane, ResidualSpec, reconstruct};
 use std::f64::consts::PI;
 
 /** A deterministic pseudo-random sequence in a range, so that the tests are reproducible without a random crate. */
@@ -218,4 +220,58 @@ fn lossless_dc_block_is_flat() {
     let res = inverse_2d(&coef, geom, tx_kinds(0), true, 8);
     assert_eq!(res.len(), 16);
     assert!(res.iter().all(|v| *v == res[0]));
+}
+
+/** A vertically flipped residual lands with its first row on the last row of the block, and a horizontally flipped one lands its first column on the last column. */
+#[test]
+fn flips_move_the_residual_into_place() {
+    let residual: Vec<i32> = (0..16).collect();
+    let geom = Geometry {
+        log2w: 2,
+        log2h: 2,
+        row_shift: 0,
+    };
+    let mut plane = Plane::new(4, 4);
+    let flip_ud = ResidualSpec {
+        x: 0,
+        y: 0,
+        geom,
+        tx_type: 4,
+        lossless: false,
+        bit_depth: 8,
+    };
+    add_residual(&mut plane, &flip_ud, &residual);
+    assert_eq!((plane.get(0, 3), plane.get(3, 3)), (0, 3));
+    assert_eq!((plane.get(0, 0), plane.get(3, 0)), (12, 15));
+    let mut plane = Plane::new(4, 4);
+    let flip_lr = ResidualSpec {
+        tx_type: 5,
+        ..flip_ud
+    };
+    add_residual(&mut plane, &flip_lr, &residual);
+    assert_eq!((plane.get(3, 0), plane.get(0, 0)), (0, 3));
+    assert_eq!((plane.get(0, 3), plane.get(3, 3)), (15, 12));
+}
+
+/** Samples added by a residual are clipped to the bit depth, so an overflowing coefficient saturates rather than wrapping. */
+#[test]
+fn reconstruction_saturates_to_the_bit_depth() {
+    let mut plane = Plane::new(4, 4);
+    for y in 0..4 {
+        plane.row_mut(y).fill(250);
+    }
+    let spec = ResidualSpec {
+        x: 0,
+        y: 0,
+        geom: Geometry {
+            log2w: 2,
+            log2h: 2,
+            row_shift: 0,
+        },
+        tx_type: 0,
+        lossless: false,
+        bit_depth: 8,
+    };
+    reconstruct(&mut plane, &spec, &[(0, 30000)]);
+    assert!((0..4).all(|y| (0..4).all(|x| plane.get(x, y) == 255)));
 }

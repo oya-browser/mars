@@ -1,8 +1,9 @@
 /** Frame-wide state that the tiles of one frame fill in and the later stages read: the per-4x4 grid, CDEF indices, loop-restoration units, the palette list, and the transform blocks with their dequantised coefficients. */
-use super::constants::{FRAME_LF_COUNT, PALETTE_COLORS};
-use super::grid::{CdefGrid, MiGrid};
+use super::constants::{FRAME_LF_COUNT, MI_SIZE, PALETTE_COLORS, SB_SAMPLES};
+use super::grid::{CdefGrid, MiGrid, TxSizeGrid};
 use super::lr::LrUnit;
 use crate::frame::FrameHeader;
+use crate::recon::Plane;
 use crate::sequence::Sequence;
 
 /** A palette used by one or more blocks: the colours of Y, U and V, the sizes, and the colour-index maps that predict the block's samples. */
@@ -12,17 +13,6 @@ pub(crate) struct PaletteInfo {
     pub(crate) size: [usize; 2],
     pub(crate) map_y: Vec<u8>,
     pub(crate) map_uv: Vec<u8>,
-}
-
-/** One transform block's parse output: where it sits in its plane, its transform size and type, and the dequantised coefficients that are not zero, as (raster position, value) pairs. */
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct TxBlock {
-    pub(crate) plane: u8,
-    pub(crate) x: u32,
-    pub(crate) y: u32,
-    pub(crate) tx_size: u8,
-    pub(crate) tx_type: u8,
-    pub(crate) coeffs: Vec<(u16, i32)>,
 }
 
 /** The loop-restoration units of one plane, row-major. Units are empty when the plane's restoration type is none. */
@@ -40,7 +30,10 @@ pub(crate) struct FrameState {
     pub(crate) cdef: CdefGrid,
     pub(crate) lr: [LrPlane; 3],
     pub(crate) palettes: Vec<PaletteInfo>,
-    pub(crate) tx_blocks: Vec<TxBlock>,
+    /** The reconstructed samples of each plane, padded to whole superblocks. Planes beyond the picture's colour count are empty. */
+    pub(crate) planes: [Plane; 3],
+    /** The transform size of each 4x4 unit of each plane, for the loop filter. */
+    pub(crate) lf_tx: [TxSizeGrid; 3],
 }
 
 impl FrameState {
@@ -58,7 +51,24 @@ impl FrameState {
             cdef: CdefGrid::new(rows, cols),
             lr,
             palettes: Vec::new(),
-            tx_blocks: Vec::new(),
+            planes: plane_buffers(seq, hdr),
+            lf_tx: [
+                TxSizeGrid::new(rows, cols),
+                TxSizeGrid::new(rows, cols),
+                TxSizeGrid::new(rows, cols),
+            ],
         }
     }
+}
+
+/** The sample planes of a frame: each is the frame's mode-info area rounded up to whole 128-sample superblocks, so a transform block that overhangs the edge is written in place. */
+fn plane_buffers(seq: &Sequence, hdr: &FrameHeader) -> [Plane; 3] {
+    let width = (hdr.size.mi_cols as usize * MI_SIZE).next_multiple_of(SB_SAMPLES);
+    let height = (hdr.size.mi_rows as usize * MI_SIZE).next_multiple_of(SB_SAMPLES);
+    let mut planes: [Plane; 3] = Default::default();
+    for (plane, slot) in planes.iter_mut().enumerate().take(seq.color.num_planes()) {
+        let (sub_x, sub_y) = super::lr::plane_subsampling(seq, plane);
+        *slot = Plane::new(width >> sub_x, height >> sub_y);
+    }
+    planes
 }

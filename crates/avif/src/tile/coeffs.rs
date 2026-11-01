@@ -6,6 +6,7 @@ use super::constants::{
     MI_UNIT_LOG2, NUM_BASE_LEVELS, SEG_EOB_LARGE, TX_16X64, TX_64X16, TX_CLASS_2D,
 };
 use super::decoder::TileDecoder;
+use super::samples::Coded;
 use super::scan::get_scan;
 use super::tables::{
     TX_HEIGHT, TX_HEIGHT_LOG2, TX_SIZE_SQR, TX_SIZE_SQR_UP, TX_WIDTH, TX_WIDTH_LOG2,
@@ -30,14 +31,14 @@ struct Place {
 }
 
 impl<'a> TileDecoder<'a> {
-    /** coeffs(plane, startX, startY, txSz): read one transform block's coefficients, update the contexts that neighbours read, and return the end-of-block position. A block with coefficients is recorded for prediction and reconstruction. */
+    /** coeffs(plane, startX, startY, txSz): read one transform block's coefficients and update the contexts that neighbours read. A block with coefficients returns its type and dequantised values, for reconstruction; an all-zero block returns None. */
     pub(super) fn coeffs(
         &mut self,
         plane: usize,
         start_x: usize,
         start_y: usize,
         tx: usize,
-    ) -> Result<usize> {
+    ) -> Result<Option<Coded>> {
         let place = Place {
             plane,
             x4: start_x >> MI_UNIT_LOG2,
@@ -57,10 +58,11 @@ impl<'a> TileDecoder<'a> {
             self.read_nonzero_block(place, tx, tx_ctx)?
         };
         self.set_contexts(place, edge);
-        if eob > 0 {
-            self.push_dequantised(plane, start_x, start_y, tx, tx_type)?;
+        if eob == 0 {
+            return Ok(None);
         }
-        Ok(eob)
+        let coeffs = self.dequantise(plane, tx, tx_type)?;
+        Ok(Some(Coded { tx_type, coeffs }))
     }
 
     /** A transform block that has coefficients: its type, its scan, the end position, the levels, and the signs and tails. */
