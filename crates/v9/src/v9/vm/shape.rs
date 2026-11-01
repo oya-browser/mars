@@ -17,6 +17,9 @@ const FAST_LIMIT: usize = 32;
 const INDEX_THRESHOLD: usize = 12;
 /** Dead transitions are swept once a shape has this many. */
 const SWEEP_AT: usize = 64;
+/** Transitions a shape keeps in a plain list, searched by key, before it indexes them by hash:
+most shapes have a few, and a list compares keys without hashing them. */
+const LIST_LIMIT: usize = 8;
 /** Bits of a cache entry that hold the slot; the rest hold the shape identity. */
 const SLOT_BITS: u32 = 16;
 /** Shapes one cache site remembers before it replaces entries (a polymorphic IC). */
@@ -35,7 +38,57 @@ pub(in crate::v9) struct Shape {
     /** The shape before the last key was added; deleting that key returns to it. */
     parent: Option<Arc<Shape>>,
     /** Shapes one key further on. Weak, so a layout nobody uses any more is freed. */
-    transitions: Mutex<FastMap<Key, Weak<Shape>>>,
+    transitions: Mutex<Transitions>,
+}
+
+/** A shape's transitions: a list while it has few, a hash index once it has more. The lock is
+per shape, so adding keys to unrelated layouts never contends. */
+#[allow(clippy::mutable_key_type)]
+#[derive(Debug, Default)]
+struct Transitions {
+    /** The transitions while there are at most `LIST_LIMIT`, searched in order. */
+    list: Vec<(Key, Weak<Shape>)>,
+    /** The transitions once there are more, hashed by key. */
+    map: Option<FastMap<Key, Weak<Shape>>>,
+}
+
+impl Transitions {
+    /** The live shape `key` leads to, if one is still held. */
+    fn get(&self, key: &Key) -> Option<Arc<Shape>> {
+        let weak = match &self.map {
+            Some(map) => map.get(key),
+            None => self
+                .list
+                .iter()
+                .find(|(held, _)| held == key)
+                .map(|(_, weak)| weak),
+        }?;
+        weak.upgrade()
+    }
+    /** Record `next` as the shape `key` leads to, replacing a dead entry for the same key. */
+    fn insert(&mut self, key: &Key, next: &Arc<Shape>) {
+        let weak = Arc::downgrade(next);
+        if let Some(map) = &mut self.map {
+            map.insert(key.clone(), weak);
+        } else if let Some(entry) = self.list.iter_mut().find(|(held, _)| held == key) {
+            entry.1 = weak;
+        } else if self.list.len() < LIST_LIMIT {
+            self.list.push((key.clone(), weak));
+        } else {
+            #[allow(clippy::mutable_key_type)]
+            let mut map: FastMap<Key, Weak<Shape>> = self.list.drain(..).collect();
+            map.insert(key.clone(), weak);
+            self.map = Some(map);
+        }
+    }
+    /** Drop the entries whose shapes are gone, once there are enough to be worth a pass. */
+    fn sweep(&mut self) {
+        if let Some(map) = &mut self.map
+            && map.len() >= SWEEP_AT
+        {
+            map.retain(|_, next| next.strong_count() > 0);
+        }
+    }
 }
 
 thread_local! {
@@ -66,16 +119,14 @@ impl Shape {
     /** The shared shape with `key` appended, made once and reused by every object after. */
     fn with(self: &Arc<Self>, key: &Key) -> Arc<Self> {
         let mut transitions = self.transitions.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(next) = transitions.get(key).and_then(Weak::upgrade) {
+        if let Some(next) = transitions.get(key) {
             return next;
         }
-        if transitions.len() >= SWEEP_AT {
-            transitions.retain(|_, next| next.strong_count() > 0);
-        }
+        transitions.sweep();
         let mut keys = self.keys.clone();
         keys.push(key.clone());
         let next = Shape::new(keys, Some(self.clone()));
-        transitions.insert(key.clone(), Arc::downgrade(&next));
+        transitions.insert(key, &next);
         next
     }
 }
@@ -346,6 +397,39 @@ mod tests {
         assert_eq!(a.shape_id(), b.shape_id());
         assert_ne!(a.shape_id(), c.shape_id());
         assert_eq!(a.position(&Key::from("y")), Some(1));
+    }
+
+    /** A shape with more transitions than the list holds still shares each one: the same key
+    from the same shape finds the shape made for it, in list or in hash form. */
+    #[test]
+    fn transitions_past_the_list_stay_shared() {
+        let root = ROOT.with(Arc::clone);
+        let first: Vec<Arc<Shape>> = (0..LIST_LIMIT * 2)
+            .map(|n| root.with(&Key::from(&format!("t{n}"))))
+            .collect();
+        for (n, shape) in first.iter().enumerate() {
+            let again = root.with(&Key::from(&format!("t{n}")));
+            assert!(Arc::ptr_eq(shape, &again));
+        }
+    }
+
+    /** A dead transition is replaced in place: the list keeps one entry per key. */
+    #[test]
+    fn dead_transitions_are_replaced_not_duplicated() {
+        let root = ROOT.with(Arc::clone);
+        let key = Key::from("dead-transition");
+        drop(root.with(&key));
+        let alive = root.with(&key);
+        let entries = {
+            let transitions = root.transitions.lock().unwrap();
+            transitions
+                .list
+                .iter()
+                .filter(|(held, _)| *held == key)
+                .count()
+        };
+        assert_eq!(entries, 1);
+        assert!(Arc::ptr_eq(&alive, &root.with(&key)));
     }
 
     /** Deleting the newest key steps back; deleting another goes to dictionary mode in order. */
