@@ -320,12 +320,14 @@ pub(in crate::v9) struct Counts {
     pub bindings: usize,
 }
 
-/** The heap of one page. */
+/** The heap of one page. Objects and environments live in slabs; `clone` is a deep copy, so a
+caller that needs a snapshot pays for exactly the copy it asks for. */
 #[derive(Clone, Debug, Default)]
 pub(in crate::v9) struct Heap {
-    /** Persistent, so a step's working copy of the heap shares every object it does not write. */
-    pub objects: super::trie::Trie<Object>,
-    pub envs: super::trie::Trie<Env>,
+    /** Objects by identity, in one slab. */
+    pub objects: super::arena::Arena<Object>,
+    /** Environments by identity, in one slab. */
+    pub envs: super::arena::Arena<Env>,
     pub next_object: ObjectId,
     pub next_env: EnvId,
     pub counts: Counts,

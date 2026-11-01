@@ -915,8 +915,8 @@ pub(super) const RESIDENT_PAGES: usize = super::residency::CONTEXTS;
 pub(super) const STATE_MISSING: &str = "state_missing";
 
 /** One resident state. A step runs on its own copy, because a retry or an abort returns to the
-original; the heap is persistent, so the copy shares every object the step does not write and
-costs nothing to take. */
+original. The heap is a flat slab with no sharing, so the copy is a deep copy that costs what the
+heap holds; this is the explicit snapshot the step pays for. */
 struct Resident {
     /** The state itself, never changed. */
     state: std::sync::Arc<v9::VmState>,

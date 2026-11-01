@@ -24,6 +24,7 @@ pub(in crate::v9) mod heap;
 pub(in crate::v9) mod iter;
 mod native_activations;
 pub(in crate::v9) use native_activations::{NativeActivation, NativeKind};
+pub(in crate::v9) mod arena;
 #[cfg(feature = "conformance")]
 pub(in crate::v9) mod memory;
 pub(in crate::v9) mod private_elements;
@@ -35,7 +36,6 @@ pub(in crate::v9) mod run;
 pub(in crate::v9) mod shape;
 pub(in crate::v9) mod string_budget;
 pub(in crate::v9) mod templates;
-pub(in crate::v9) mod trie;
 pub(in crate::v9) mod validate;
 pub(in crate::v9) use dynamic::{
     source_base as dynamic_source_base, validate_sources as validate_dynamic_sources,
