@@ -50,19 +50,22 @@ pub(crate) fn parse(body: &[u8]) -> Result<Vec<Location>> {
     if count > MAX_ITEMS {
         return Err(Error::Limit("iloc item count"));
     }
-    (0..count)
-        .map(|_| {
-            parse_location(
-                &mut r,
-                version,
-                [offset_size, length_size, base_size, index_size],
-            )
-        })
-        .collect()
+    let widths = [offset_size, length_size, base_size, index_size];
+    let mut locations = Vec::new();
+    let mut extents_seen = 0usize;
+    for _ in 0..count {
+        locations.push(parse_location(&mut r, version, widths, &mut extents_seen)?);
+    }
+    Ok(locations)
 }
 
-/** One item's entry in iloc, with its widths already validated. */
-fn parse_location(r: &mut Reader<'_>, version: u8, widths: [usize; 4]) -> Result<Location> {
+/** One item's entry in iloc, with its widths already validated. The extent total is shared across locations so the whole box stays bounded. */
+fn parse_location(
+    r: &mut Reader<'_>,
+    version: u8,
+    widths: [usize; 4],
+    extents_seen: &mut usize,
+) -> Result<Location> {
     let [offset_size, length_size, base_size, index_size] = widths;
     let id = if version < 2 {
         u32::from(r.u16()?)
@@ -77,18 +80,8 @@ fn parse_location(r: &mut Reader<'_>, version: u8, widths: [usize; 4]) -> Result
     let data_reference_index = r.u16()?;
     let base = r.uint(base_size)?;
     let count = usize::from(r.u16()?);
-    if count > MAX_EXTENTS {
-        return Err(Error::Limit("extent count"));
-    }
-    let mut extents = Vec::with_capacity(count);
-    for _ in 0..count {
-        if version >= ILOC_VERSION_WITH_METHOD && index_size > 0 {
-            r.uint(index_size)?; // extent_index picks among external files; Mars reads only the one file.
-        }
-        let offset = r.uint(offset_size)?;
-        let length = r.uint(length_size)?;
-        extents.push(Extent { offset, length });
-    }
+    let widths = [offset_size, length_size, index_size];
+    let extents = read_extents(r, count, widths, extents_seen)?;
     Ok(Location {
         id,
         method,
@@ -96,6 +89,40 @@ fn parse_location(r: &mut Reader<'_>, version: u8, widths: [usize; 4]) -> Result
         base,
         extents,
     })
+}
+
+/** Read `count` extents. The count is checked against the bytes that remain and the running total before any capacity is reserved. Zero-width extents cost no input bytes, so only one is allowed per location. */
+fn read_extents(
+    r: &mut Reader<'_>,
+    count: usize,
+    [offset_size, length_size, index_size]: [usize; 3],
+    extents_seen: &mut usize,
+) -> Result<Vec<Extent>> {
+    if count > MAX_EXTENTS || *extents_seen + count > MAX_EXTENTS {
+        return Err(Error::Limit("extent count"));
+    }
+    let per_extent = index_size + offset_size + length_size;
+    if per_extent == 0 {
+        if count > 1 {
+            return Err(Error::Limit("zero-width extent count"));
+        }
+    } else if count
+        .checked_mul(per_extent)
+        .is_none_or(|bytes| bytes > r.remaining())
+    {
+        return Err(Error::Truncated);
+    }
+    *extents_seen += count;
+    let mut extents = Vec::with_capacity(count);
+    for _ in 0..count {
+        if index_size > 0 {
+            r.uint(index_size)?; // extent_index picks among external files; Mars reads only the one file.
+        }
+        let offset = r.uint(offset_size)?;
+        let length = r.uint(length_size)?;
+        extents.push(Extent { offset, length });
+    }
+    Ok(extents)
 }
 
 /** Concatenate an item's extents from `base`, which is the file for method 0 and the idat payload for method 1. */
