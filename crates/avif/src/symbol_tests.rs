@@ -70,11 +70,12 @@ fn disabling_cdf_updates_leaves_the_cdf_alone() {
     assert_eq!(cdf, [16384, 32768, 0]);
 }
 
+/** exit_symbol needs the trailing one bit the encoder writes; a tile of zero bytes has none, so the check refuses it. The passing case is covered by the fixture tiles, which end on their real trailing bits. */
 #[test]
-fn exit_accepts_a_decoder_that_stayed_within_the_tile_padding() {
+fn exit_refuses_a_tile_without_its_trailing_bit() {
     let mut d = SymbolDecoder::new(&ZEROS, false).unwrap();
     d.read_bool().unwrap();
-    assert_eq!(d.exit(), Ok(()));
+    assert_eq!(d.exit(), Err(Error::Malformed("tile trailing bit missing")));
 }
 
 #[test]

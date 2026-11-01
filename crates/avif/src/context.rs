@@ -12,6 +12,46 @@ pub(crate) fn coeff_q_context(base_q_idx: u8) -> usize {
         .unwrap_or(Q_CTX_LIMITS.len())
 }
 
+/** Padded palette colour CDFs for one plane, one entry per palette size from 2 to 8. */
+type PaletteColorDefaults = [[[u16; 9]; 5]; 7];
+
+/** Default colour-index CDFs for luma palettes, padded to nine entries per row. */
+static PALETTE_Y_COLOR_DEFAULTS: PaletteColorDefaults = [
+    pad_row(&DEFAULT_PALETTE_SIZE_2_Y_COLOR_CDF),
+    pad_row(&DEFAULT_PALETTE_SIZE_3_Y_COLOR_CDF),
+    pad_row(&DEFAULT_PALETTE_SIZE_4_Y_COLOR_CDF),
+    pad_row(&DEFAULT_PALETTE_SIZE_5_Y_COLOR_CDF),
+    pad_row(&DEFAULT_PALETTE_SIZE_6_Y_COLOR_CDF),
+    pad_row(&DEFAULT_PALETTE_SIZE_7_Y_COLOR_CDF),
+    pad_row(&DEFAULT_PALETTE_SIZE_8_Y_COLOR_CDF),
+];
+
+/** Default colour-index CDFs for chroma palettes, padded to nine entries per row. */
+static PALETTE_UV_COLOR_DEFAULTS: PaletteColorDefaults = [
+    pad_row(&DEFAULT_PALETTE_SIZE_2_UV_COLOR_CDF),
+    pad_row(&DEFAULT_PALETTE_SIZE_3_UV_COLOR_CDF),
+    pad_row(&DEFAULT_PALETTE_SIZE_4_UV_COLOR_CDF),
+    pad_row(&DEFAULT_PALETTE_SIZE_5_UV_COLOR_CDF),
+    pad_row(&DEFAULT_PALETTE_SIZE_6_UV_COLOR_CDF),
+    pad_row(&DEFAULT_PALETTE_SIZE_7_UV_COLOR_CDF),
+    pad_row(&DEFAULT_PALETTE_SIZE_8_UV_COLOR_CDF),
+];
+
+/** Copy one size's colour CDFs into the padded layout; the unused tail stays zero and is never read. */
+const fn pad_row<const N: usize>(src: &[[u16; N]; 5]) -> [[u16; 9]; 5] {
+    let mut out = [[0u16; 9]; 5];
+    let mut ctx = 0;
+    while ctx < 5 {
+        let mut i = 0;
+        while i < N {
+            out[ctx][i] = src[ctx][i];
+            i += 1;
+        }
+        ctx += 1;
+    }
+    out
+}
+
 /** The adaptive CDFs an intra frame tile reads. Coefficient tables are stored already selected by the frame's quantizer context. */
 #[derive(Clone)]
 pub(crate) struct TileCdfs {
@@ -36,8 +76,19 @@ pub(crate) struct TileCdfs {
     pub(crate) filter_intra_mode: [u16; 6],
     pub(crate) filter_intra: [[u16; 3]; 22],
     pub(crate) palette_uv_mode: [[u16; 3]; 2],
+    pub(crate) palette_y_mode: [[[u16; 3]; 3]; 7],
+    pub(crate) palette_y_size: [[u16; 8]; 7],
+    pub(crate) palette_uv_size: [[u16; 8]; 7],
+    /** Palette colour-index CDFs by palette size minus two, then colour context. Each row is padded to nine entries; a size-N read uses the first N + 1. */
+    pub(crate) palette_y_color: [[[u16; 9]; 5]; 7],
+    pub(crate) palette_uv_color: [[[u16; 9]; 5]; 7],
     pub(crate) delta_q: [u16; 5],
     pub(crate) delta_lf: [u16; 5],
+    pub(crate) use_wiener: [u16; 3],
+    pub(crate) use_sgrproj: [u16; 3],
+    pub(crate) restoration_type: [u16; 4],
+    /** One delta_lf CDF per loop filter strength, used when delta_lf_multi is set. */
+    pub(crate) delta_lf_multi: [[u16; 5]; 4],
     pub(crate) intra_tx_type_set1: [[[u16; 8]; 13]; 2],
     pub(crate) intra_tx_type_set2: [[[u16; 6]; 13]; 3],
     pub(crate) cfl_sign: [u16; 9],
@@ -83,8 +134,17 @@ impl TileCdfs {
             filter_intra_mode: DEFAULT_FILTER_INTRA_MODE_CDF,
             filter_intra: DEFAULT_FILTER_INTRA_CDF,
             palette_uv_mode: DEFAULT_PALETTE_UV_MODE_CDF,
+            palette_y_mode: DEFAULT_PALETTE_Y_MODE_CDF,
+            palette_y_size: DEFAULT_PALETTE_Y_SIZE_CDF,
+            palette_uv_size: DEFAULT_PALETTE_UV_SIZE_CDF,
+            palette_y_color: PALETTE_Y_COLOR_DEFAULTS,
+            palette_uv_color: PALETTE_UV_COLOR_DEFAULTS,
             delta_q: DEFAULT_DELTA_Q_CDF,
             delta_lf: DEFAULT_DELTA_LF_CDF,
+            delta_lf_multi: [DEFAULT_DELTA_LF_CDF; 4],
+            use_wiener: DEFAULT_USE_WIENER_CDF,
+            use_sgrproj: DEFAULT_USE_SGRPROJ_CDF,
+            restoration_type: DEFAULT_RESTORATION_TYPE_CDF,
             intra_tx_type_set1: DEFAULT_INTRA_TX_TYPE_SET1_CDF,
             intra_tx_type_set2: DEFAULT_INTRA_TX_TYPE_SET2_CDF,
             cfl_sign: DEFAULT_CFL_SIGN_CDF,

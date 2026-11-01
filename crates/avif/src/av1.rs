@@ -5,6 +5,7 @@ pub(crate) const OBU_SEQUENCE_HEADER: u8 = 1;
 pub(crate) const OBU_FRAME_HEADER: u8 = 3;
 /** OBU type: frame, a frame header followed by its tile group. */
 pub(crate) const OBU_FRAME: u8 = 6;
+pub(crate) const OBU_TILE_GROUP: u8 = 4;
 /** Most OBUs in one temporal unit this crate will index before refusing the input. */
 pub(crate) const MAX_OBUS: usize = 4096;
 /** Longest leb128 value in bytes: the spec limits leb128 to eight bytes. */

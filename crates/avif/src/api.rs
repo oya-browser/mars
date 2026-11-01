@@ -3,6 +3,7 @@ use crate::container::{self, Picture};
 use crate::error::{Error, Result};
 use crate::frame::{FrameHeader, Parsed};
 use crate::stream;
+use crate::tile;
 
 /** A decoded picture: 8-bit RGBA, straight (not premultiplied) alpha, row-major, `width * height * 4` bytes. */
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,6 +33,8 @@ pub fn decode(bytes: &[u8]) -> Result<Image> {
             if picture.clap.is_some() {
                 return Err(Error::Unsupported("clean aperture crop"));
             }
+            let groups = stream::tile_groups(&payload, &frame)?;
+            tile::decode_frame(&headers.seq, &frame, &groups)?;
             Err(Error::Unsupported("AV1 tile decoding"))
         }
     }

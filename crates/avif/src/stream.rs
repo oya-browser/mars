@@ -1,5 +1,5 @@
 /** Stream-level header parsing for one AVIF item: finds the sequence header and the first frame header among its OBUs, falling back to the av1C configOBUs for the sequence, and checks the sequence agrees with the av1C box. */
-use crate::av1::{OBU_FRAME, OBU_FRAME_HEADER, OBU_SEQUENCE_HEADER};
+use crate::av1::{OBU_FRAME, OBU_FRAME_HEADER, OBU_SEQUENCE_HEADER, OBU_TILE_GROUP};
 use crate::bits::BitReader;
 use crate::error::{Error, Result};
 use crate::frame::{self, Parsed};
@@ -39,6 +39,31 @@ pub(crate) fn parse_headers(payload: &[u8], av1c: &Av1C) -> Result<Headers> {
 #[cfg(test)]
 #[path = "stream_tests.rs"]
 mod tests;
+
+/** The tile group payloads of the frame whose header is `frame`: the bytes after the header in a frame OBU, and every tile group OBU that follows the frame's header OBU, up to the next frame. */
+pub(crate) fn tile_groups<'a>(
+    payload: &'a [u8],
+    frame: &frame::FrameHeader,
+) -> Result<Vec<&'a [u8]>> {
+    let mut groups = Vec::new();
+    let mut in_frame = false;
+    for o in obu::split(payload)? {
+        match o.kind {
+            OBU_FRAME if !in_frame => {
+                in_frame = true;
+                groups.push(
+                    o.payload
+                        .get(frame.header_bytes..)
+                        .ok_or(Error::Truncated)?,
+                );
+            }
+            OBU_FRAME_HEADER | OBU_FRAME => break,
+            OBU_TILE_GROUP if in_frame => groups.push(o.payload),
+            _ => {}
+        }
+    }
+    Ok(groups)
+}
 
 /** The payload of the first OBU of `kind`, if there is one. */
 fn find_kind<'a>(obus: &[obu::Obu<'a>], kind: u8) -> Option<&'a [u8]> {

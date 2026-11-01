@@ -89,6 +89,7 @@ pub(crate) struct Sequence {
     pub(crate) enable_superres: bool,
     pub(crate) enable_cdef: bool,
     pub(crate) enable_restoration: bool,
+    pub(crate) enable_filter_intra: bool,
     pub(crate) film_grain_params_present: bool,
     pub(crate) color: ColorConfig,
 }
@@ -143,6 +144,7 @@ impl Sequence {
             enable_superres: false,
             enable_cdef: false,
             enable_restoration: false,
+            enable_filter_intra: false,
             film_grain_params_present: false,
             color: ColorConfig {
                 bit_depth: BITS_8,
@@ -242,7 +244,7 @@ fn read_frame_limits(r: &mut BitReader<'_>, seq: &mut Sequence) -> Result<()> {
 /** The coding-tool flags. A reduced still-picture header skips the inter tools and fixes the screen-content selectors. */
 fn read_tools(r: &mut BitReader<'_>, seq: &mut Sequence) -> Result<()> {
     seq.use_128x128_superblock = r.flag()?;
-    r.flag()?; // enable_filter_intra
+    seq.enable_filter_intra = r.flag()?;
     r.flag()?; // enable_intra_edge_filter
     if !seq.reduced_still_picture_header {
         read_inter_tools(r, seq)?;

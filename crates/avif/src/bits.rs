@@ -92,6 +92,12 @@ impl<'a> BitReader<'a> {
         Ok((value + (1u64 << leading_zeros) - 1) as u32)
     }
 
+    /** The bit at absolute position `pos`, without moving the cursor. Positions past the data are Truncated. */
+    pub(crate) fn bit_at(&self, pos: usize) -> Result<bool> {
+        let byte = *self.data.get(pos / BITS_PER_BYTE).ok_or(Error::Truncated)?;
+        Ok((byte >> (BITS_PER_BYTE - 1 - pos % BITS_PER_BYTE)) & 1 == 1)
+    }
+
     /** Skip to the next byte boundary. */
     pub(crate) fn byte_align(&mut self) {
         self.pos = self.pos.div_ceil(BITS_PER_BYTE) * BITS_PER_BYTE;

@@ -83,12 +83,36 @@ impl<'a> SymbolDecoder<'a> {
         Ok(x)
     }
 
-    /** exit_symbol(): check the decoder did not run past the tile's padding; Mars does not need the position after a tile. */
-    // Called by the tile decoder once a tile's symbols are read.
-    #[allow(dead_code)]
+    /** read_ns(n) on symbols: a non-symmetric value in 0..n, coded with read_literal bits as the ns(n) header descriptor is. */
+    pub(crate) fn read_ns(&mut self, n: u32) -> Result<u32> {
+        if n == 0 {
+            return Err(Error::Malformed("NS range"));
+        }
+        let w = floor_log2(n) + 1;
+        let m = (1u32 << w) - n;
+        let v = self.read_literal(w - 1)?;
+        if v < m {
+            return Ok(v);
+        }
+        let extra = self.read_literal(1)?;
+        Ok((v << 1) - m + extra)
+    }
+
+    /** exit_symbol() (spec 8.2.4): the tile's trailing bit must be one, and every padding bit after it zero. A tile that stops early or late, or is padded wrongly, fails here, so a pass proves the symbol stream stayed in step. */
     pub(crate) fn exit(&self) -> Result<()> {
         if self.max_bits < MIN_MAX_BITS {
             return Err(Error::Malformed("symbol decoder overran the tile"));
+        }
+        let pos = self.reader.bit_pos() as i64;
+        let trailing = pos - i64::from(WINDOW_BITS).min(self.max_bits + i64::from(WINDOW_BITS));
+        let padding_end = pos + self.max_bits.max(0);
+        if trailing < 0 || !self.reader.bit_at(trailing as usize)? {
+            return Err(Error::Malformed("tile trailing bit missing"));
+        }
+        for bit in trailing + 1..padding_end {
+            if self.reader.bit_at(bit as usize)? {
+                return Err(Error::Malformed("tile padding is not zero"));
+            }
         }
         Ok(())
     }

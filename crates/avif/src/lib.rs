@@ -6,12 +6,12 @@ mod api;
 mod av1;
 mod bits;
 mod boxes;
-// The generated default CDFs are consumed by the block syntax as it lands.
+// The inter and motion-vector CDFs are generated for the inter-frame syntax, which is not built yet.
 #[allow(dead_code)]
 mod cdf_tables;
 mod constants;
 mod container;
-// The per-tile contexts are used by the block syntax, which is not built yet.
+// The inter-only CDF fields are read by the inter syntax, which is not built yet.
 #[allow(dead_code)]
 mod context;
 mod error;
@@ -25,9 +25,8 @@ mod properties;
 mod reader;
 mod sequence;
 mod stream;
-// The symbol decoder's entry points are called by the block syntax, which is not built yet.
-#[allow(dead_code)]
 mod symbol;
+mod tile;
 
 pub use api::{Image, decode, dimensions};
 pub use error::{Error, Result};
