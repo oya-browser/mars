@@ -472,6 +472,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "mars-avif"
+version = "0.1.0"
+
+[[package]]
 name = "mars-core"
 version = "0.1.0"
 dependencies = [
