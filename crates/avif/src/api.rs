@@ -36,7 +36,7 @@ pub fn decode(bytes: &[u8]) -> Result<Image> {
             }
             let groups = stream::tile_groups(&payload, &frame)?;
             let mut state = tile::decode_frame(&headers.seq, &frame, &groups)?;
-            post::deblock_frame(&headers.seq, &frame, &mut state);
+            let _filtered = post::filter(&headers.seq, &frame, &mut state);
             Err(Error::Unsupported("AV1 tile decoding"))
         }
     }

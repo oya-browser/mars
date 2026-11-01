@@ -7,6 +7,9 @@ use crate::stream;
 use crate::tile::{self, FrameState};
 
 /** The Airbnb CDN AVIF: 240x180, 8-bit 4:2:0. */
+/** Official AVIF vectors, decoded by the CDEF tests: 8-bit 4:2:0 with CDEF on, and 4:4:4 with CDEF on. */
+pub(crate) const CHIMERA: &[u8] = include_bytes!("../tests/fixtures/chimera-8bit.avif");
+pub(crate) const MEXICO: &[u8] = include_bytes!("../tests/fixtures/mexico-yuv444.avif");
 pub(crate) const AIRBNB: &[u8] = include_bytes!("../tests/fixtures/airbnb-240.avif");
 
 /** The JPEG of the Airbnb picture, which the AVIF fixture was made from. It is decoded only here, to check the reconstruction against it. */
