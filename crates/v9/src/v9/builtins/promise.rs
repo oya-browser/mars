@@ -147,6 +147,8 @@ impl Vm<'_> {
         if let PromiseState::Fulfilled(value) | PromiseState::Rejected(value) = &state {
             self.pins.push(value.clone());
         }
+        // The closure scopes the pin cleanup after it, so every exit path releases the pins.
+        #[allow(clippy::redundant_closure_call)]
         let result = (|| -> Res<()> {
             #[cfg(feature = "conformance")]
             if matches!(self.heap.get(promise).map(|object|&object.class),Some(Class::Promise(data))if matches!(data.state,PromiseState::Pending))
@@ -193,6 +195,8 @@ impl Vm<'_> {
         let mark = self.pins.len();
         self.pins.push(JsValue::Object(promise));
         self.pins.push(value.clone());
+        // The closure scopes the pin cleanup after it, so every exit path releases the pins.
+        #[allow(clippy::redundant_closure_call)]
         let result = (|| -> Res<()> {
             #[cfg(feature = "conformance")]
             super::async_hook_resolve(self, promise)?;
@@ -434,6 +438,8 @@ impl Vm<'_> {
         if let Some(Some(value)) = &previous_data {
             self.pins.push(value.clone());
         }
+        // The closure scopes the pin cleanup after it, so every exit path releases the pins.
+        #[allow(clippy::redundant_closure_call)]
         let result = (|| -> Res<()> {
             #[cfg(feature = "conformance")]
             if let Some(resource) = resource

@@ -135,24 +135,33 @@ impl<'de> Deserialize<'de> for ArrayElements {
     }
 }
 
+/** A character root must be the one-unit string for its own index, and only a conformance build
+may hold read-only roots at all: elsewhere every root is refused, as before. */
+fn wire_root_matches(index: usize, value: &JsValue) -> bool {
+    let JsValue::String(text) = value else {
+        return false;
+    };
+    if text.len() != 1 || text.unit_at(0) != Some(index as u16) {
+        return false;
+    }
+    #[cfg(feature = "conformance")]
+    return text.is_read_only_root();
+    #[cfg(not(feature = "conformance"))]
+    return false;
+}
+
 /** Reconstruct canonical content and reject forged roots, offsets and missing source data. */
 fn decode_characters(wire: CharactersWire) -> Option<ArrayElements> {
     let span = wire.span as usize;
     if span == 0 || wire.span > wire.length || wire.roots.len() != 256 {
         return None;
     }
-    for (index, value) in wire.roots.iter().enumerate() {
-        let JsValue::String(text) = value else {
-            return None;
-        };
-        if text.len() != 1 || text.unit_at(0) != Some(index as u16) {
-            return None;
-        }
-        #[cfg(feature = "conformance")]
-        if !text.is_read_only_root() {
-            return None;
-        }
-        #[cfg(not(feature = "conformance"))]
+    if !wire
+        .roots
+        .iter()
+        .enumerate()
+        .all(|(index, value)| wire_root_matches(index, value))
+    {
         return None;
     }
     let mut overrides = BTreeMap::new();

@@ -26,11 +26,14 @@ fn construct(vm: &mut Vm, call: &Call) -> Res<JsValue> {
     Ok(JsValue::Undefined)
 }
 
+/** The rectangle's four numbers and the corner radii that follow them, as one parsed value. */
+type RoundRectArguments = ([f64; 4], Vec<[f64; 2]>);
+
 /** Retained and current paths share iterable/dictionary conversion and its observable ordering. */
 pub(in crate::v9::platform::canvas) fn arguments(
     vm: &mut Vm,
     call: &Call,
-) -> Res<Option<([f64; 4], Vec<[f64; 2]>)>> {
+) -> Res<Option<RoundRectArguments>> {
     if call.args.len() < 4 {
         return Err(vm.type_error("Not enough arguments for canvas rounded rectangle."));
     }
