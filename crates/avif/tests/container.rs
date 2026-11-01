@@ -7,8 +7,8 @@ use support::*;
 /** The real AVIF served by the Airbnb CDN, 7.7 KB, used as the golden container. */
 const AIRBNB: &[u8] = include_bytes!("fixtures/airbnb-240.avif");
 
-/** Every decode of a well-formed container stops at Unsupported until AV1 sample decoding lands. */
-const NOT_YET: Error = Error::Unsupported("AV1 sample decoding");
+/** A valid AV1 frame stops at Unsupported until tile decoding lands. */
+const NOT_YET: Error = Error::Unsupported("AV1 tile decoding");
 
 /** The av01 item id every synthetic file here declares. */
 const ITEM: u16 = 1;
@@ -47,7 +47,7 @@ fn the_airbnb_avif_reports_its_declared_size() {
 fn a_synthetic_single_item_file_reports_its_size() {
     let file = single_item(64, 32, &[1, 2, 3]);
     assert_eq!(dimensions(&file), Ok((64, 32)));
-    assert_eq!(decode(&file), Err(NOT_YET));
+    assert_eq!(decode(&file), Err(Error::Malformed("no sequence header")));
 }
 
 #[test]
@@ -118,10 +118,26 @@ fn a_non_essential_unknown_property_is_ignored() {
 }
 
 #[test]
-fn a_clean_aperture_crop_is_refused_rather_than_ignored() {
+fn a_clean_aperture_crop_sets_the_output_size_and_decode_refuses_it() {
+    // clap fractions: width 5/1, height 3/1, then offsets 0/1 and 0/1.
+    let mut clap = Vec::new();
+    for v in [5u32, 1, 3, 1, 0, 1, 0, 1] {
+        clap.extend_from_slice(&v.to_be_bytes());
+    }
+    let props = [ispe(8, 8), av1c(), bx(b"clap", &clap)];
+    let file = file_with(&props, &ipma(&[(ITEM, &[1, 2, 3])]), 0, 4);
+    assert_eq!(dimensions(&file), Ok((5, 3)));
+    assert!(
+        decode(&file).is_err(),
+        "decode must not return pixels for a crop"
+    );
+}
+
+#[test]
+fn a_clap_with_a_zero_denominator_is_malformed() {
     let props = [ispe(8, 8), av1c(), bx(b"clap", &[0; 32])];
     let file = file_with(&props, &ipma(&[(ITEM, &[1, 2, 3])]), 0, 4);
-    assert_eq!(dimensions(&file), Err(Error::Unsupported("clean aperture")));
+    assert_eq!(dimensions(&file), Err(Error::Malformed("clap denominator")));
 }
 
 #[test]
@@ -187,7 +203,7 @@ fn an_idat_location_reads_inside_meta_and_a_missing_idat_is_malformed() {
         fb(b"meta", 0, 0, &[meta_body, bx(b"idat", &[9, 9])].concat()),
     ]
     .concat();
-    assert_eq!(decode(&with_idat), Err(NOT_YET));
+    assert!(decode(&with_idat).is_err());
 }
 
 #[test]

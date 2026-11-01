@@ -40,6 +40,33 @@ pub(crate) struct Av1C {
     pub(crate) config_obus: Vec<u8>,
 }
 
+/** The clean aperture crop: width and height as fractions (numerator, denominator), and the offsets of the crop centre from the image centre. */
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct CleanAperture {
+    pub(crate) width: (u32, u32),
+    pub(crate) height: (u32, u32),
+    pub(crate) horiz_offset: (u32, u32),
+    pub(crate) vert_offset: (u32, u32),
+}
+
+/** The clap box: eight unsigned 32-bit fields, each fraction's denominator must be non-zero. */
+fn parse_clap(body: &[u8]) -> Result<CleanAperture> {
+    let mut r = Reader::new(body);
+    let mut fraction = || -> Result<(u32, u32)> {
+        let (n, d) = (r.u32()?, r.u32()?);
+        if d == 0 {
+            return Err(Error::Malformed("clap denominator"));
+        }
+        Ok((n, d))
+    };
+    Ok(CleanAperture {
+        width: fraction()?,
+        height: fraction()?,
+        horiz_offset: fraction()?,
+        vert_offset: fraction()?,
+    })
+}
+
 /** One property box Mars recognises, or an unknown one kept only so essential flags can refuse it. */
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Property {
@@ -50,7 +77,7 @@ pub(crate) enum Property {
     AuxC { alpha: bool },
     Irot { angle: u8 },
     Imir { axis: u8 },
-    Clap,
+    Clap(CleanAperture),
     Other,
 }
 
@@ -93,7 +120,7 @@ fn parse_property(kind: FourCc, body: &[u8]) -> Result<Property> {
         PROP_IMIR => Property::Imir {
             axis: body.first().ok_or(Error::Truncated)? & IMIR_AXIS_MASK,
         },
-        PROP_CLAP => Property::Clap,
+        PROP_CLAP => Property::Clap(parse_clap(body)?),
         _ => Property::Other,
     })
 }

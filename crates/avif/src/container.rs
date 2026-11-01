@@ -6,7 +6,7 @@ use crate::constants::{
 };
 use crate::error::{Error, Result};
 use crate::meta::{self, Meta};
-use crate::properties::{Av1C, Colr, Property};
+use crate::properties::{Av1C, CleanAperture, Colr, Property};
 use crate::reader::Reader;
 
 /** An AVIF file whose container has been read and checked. Item bytes are copied out only on request. */
@@ -24,15 +24,20 @@ pub(crate) struct Picture<'a> {
     pub(crate) bit_depth: Option<u8>,
     pub(crate) rotation: u8,
     pub(crate) mirror: Option<u8>,
+    pub(crate) clap: Option<CleanAperture>,
 }
 
 impl Picture<'_> {
-    /** The size the picture is output at: a quarter-turn rotation swaps width and height. */
+    /** The size the picture is output at: the clean-aperture crop comes first, then a quarter-turn rotation swaps width and height. */
     pub(crate) fn output_size(&self) -> (u32, u32) {
+        let (width, height) = match self.clap {
+            Some(c) => (cropped(self.width, c.width), cropped(self.height, c.height)),
+            None => (self.width, self.height),
+        };
         if IROT_ODD_TURNS.contains(&self.rotation) {
-            (self.height, self.width)
+            (height, width)
         } else {
-            (self.width, self.height)
+            (width, height)
         }
     }
 
@@ -63,9 +68,6 @@ pub(crate) fn open(file: &[u8]) -> Result<Picture<'_>> {
         return Err(Error::Unsupported("primary item type"));
     }
     let props = meta.properties_of(primary)?;
-    if props.iter().any(|p| matches!(p, Property::Clap)) {
-        return Err(Error::Unsupported("clean aperture"));
-    }
     let (width, height) = size(&props)?;
     check_size(width, height)?;
     let picture = Picture {
@@ -92,9 +94,18 @@ pub(crate) fn open(file: &[u8]) -> Result<Picture<'_>> {
             Property::Imir { axis } => Some(*axis),
             _ => None,
         }),
+        clap: find_prop(&props, |p| match p {
+            Property::Clap(c) => Some(*c),
+            _ => None,
+        }),
         meta,
     };
     Ok(picture)
+}
+
+/** A clean-aperture side: the fraction's integer part, never wider than the decoded side. */
+fn cropped(side: u32, fraction: (u32, u32)) -> u32 {
+    (fraction.0 / fraction.1).min(side)
 }
 
 /** The first property that `pick` extracts a value from, if any. */
