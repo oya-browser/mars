@@ -148,12 +148,14 @@ fn decode_characters(wire: CharactersWire) -> Option<ArrayElements> {
         if text.len() != 1 || text.unit_at(0) != Some(index as u16) {
             return None;
         }
+        // Only the conformance build recognizes read-only roots; any other build refuses them all.
         #[cfg(feature = "conformance")]
-        if !text.is_read_only_root() {
+        let read_only = text.is_read_only_root();
+        #[cfg(not(feature = "conformance"))]
+        let read_only = false;
+        if !read_only {
             return None;
         }
-        #[cfg(not(feature = "conformance"))]
-        return None;
     }
     let mut overrides = BTreeMap::new();
     let mut previous = None;
