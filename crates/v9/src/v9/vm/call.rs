@@ -369,6 +369,8 @@ impl Vm<'_> {
             .get(site)
             .cloned()
             .ok_or_else(|| EngineError::invalid("Invalid V9 function code site."))?;
+        // Each call warms the callee; the interpreter compiles it once its frame change is seen.
+        code.jit.warm();
         let flags = code.flags;
         if flags.constructor && construct.is_none() {
             let name = code.name.lossy();

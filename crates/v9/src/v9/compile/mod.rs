@@ -407,6 +407,8 @@ pub(in crate::v9) struct Code {
     pub callees: Vec<(u32, SiteKind, Arc<str>)>,
     /// Inline caches of the property loads and stores, one per entry of `strings`.
     pub caches: crate::v9::vm::shape::SiteCaches,
+    /// Call and loop heat, and the compiled form once the JIT has produced one.
+    pub jit: crate::v9::jit::JitSlot,
 }
 
 impl Code {
@@ -505,6 +507,7 @@ impl Code {
                 })
                 .collect(),
             caches: crate::v9::vm::shape::SiteCaches::new(self.strings.len()),
+            jit: crate::v9::jit::JitSlot::default(),
         }
     }
     /** Bytes this code holds, for the process cache's bound. */
@@ -1060,6 +1063,7 @@ impl Compiler {
             env,
             arguments: state.arguments,
             caches: crate::v9::vm::shape::SiteCaches::new(state.strings.len()),
+            jit: crate::v9::jit::JitSlot::default(),
             strings: state.strings,
             privates: state.private_index.into_values().collect(),
             templates: state.templates,
