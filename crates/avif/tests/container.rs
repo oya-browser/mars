@@ -7,9 +7,6 @@ use support::*;
 /** The real AVIF served by the Airbnb CDN, 7.7 KB, used as the golden container. */
 const AIRBNB: &[u8] = include_bytes!("fixtures/airbnb-240.avif");
 
-/** A valid AV1 frame stops at Unsupported until tile decoding lands. */
-const NOT_YET: Error = Error::Unsupported("AV1 tile decoding");
-
 /** The av01 item id every synthetic file here declares. */
 const ITEM: u16 = 1;
 
@@ -40,7 +37,9 @@ fn standard(width: u32, height: u32) -> Vec<u8> {
 #[test]
 fn the_airbnb_avif_reports_its_declared_size() {
     assert_eq!(dimensions(AIRBNB), Ok((240, 180)));
-    assert_eq!(decode(AIRBNB), Err(NOT_YET));
+    let image = decode(AIRBNB).expect("the Airbnb picture decodes");
+    assert_eq!((image.width, image.height), (240, 180));
+    assert_eq!(image.rgba.len(), 240 * 180 * 4);
 }
 
 #[test]
