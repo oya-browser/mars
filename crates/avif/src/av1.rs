@@ -46,6 +46,8 @@ pub(crate) const SELECT_INTEGER_MV: u8 = 2;
 pub(crate) const MAX_SEGMENTS: usize = 8;
 pub(crate) const SEG_LVL_MAX: usize = 8;
 pub(crate) const SEG_LVL_ALT_Q: usize = 0;
+/** The first loop-filter segment feature: Y vertical, Y horizontal, U and V follow in order. */
+pub(crate) const SEG_LVL_ALT_LF_Y_V: usize = 1;
 pub(crate) const SEG_LVL_REF_FRAME: usize = 5;
 /** Bits, sign and clip range of each segmentation feature, by feature index. */
 pub(crate) const SEGMENTATION_FEATURE_BITS: [u32; SEG_LVL_MAX] = [8, 6, 6, 6, 6, 3, 0, 0];

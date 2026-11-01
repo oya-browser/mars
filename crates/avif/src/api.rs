@@ -2,6 +2,7 @@
 use crate::container::{self, Picture};
 use crate::error::{Error, Result};
 use crate::frame::{FrameHeader, Parsed};
+use crate::post;
 use crate::stream;
 use crate::tile;
 
@@ -34,7 +35,8 @@ pub fn decode(bytes: &[u8]) -> Result<Image> {
                 return Err(Error::Unsupported("clean aperture crop"));
             }
             let groups = stream::tile_groups(&payload, &frame)?;
-            tile::decode_frame(&headers.seq, &frame, &groups)?;
+            let mut state = tile::decode_frame(&headers.seq, &frame, &groups)?;
+            post::deblock_frame(&headers.seq, &frame, &mut state);
             Err(Error::Unsupported("AV1 tile decoding"))
         }
     }

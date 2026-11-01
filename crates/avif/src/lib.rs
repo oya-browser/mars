@@ -21,12 +21,15 @@ mod items;
 mod meta;
 mod obu;
 mod params;
+mod post;
 mod properties;
 mod reader;
 mod recon;
 mod sequence;
 mod stream;
 mod symbol;
+#[cfg(test)]
+mod test_support;
 mod tile;
 
 pub use api::{Image, decode, dimensions};

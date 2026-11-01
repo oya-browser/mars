@@ -112,6 +112,11 @@ impl TxSizeGrid {
         }
     }
 
+    /** The transform size recorded for the unit at (row, col). */
+    pub(crate) fn at(&self, row: usize, col: usize) -> u8 {
+        self.cells[row * self.cols + col]
+    }
+
     /** Record a transform size over a `h` by `w` run of units starting at (row, col), clipped to the grid. */
     pub(crate) fn fill(&mut self, row: usize, col: usize, h: usize, w: usize, tx_size: u8) {
         for r in row..(row + h).min(self.rows) {

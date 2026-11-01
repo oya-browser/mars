@@ -20,14 +20,13 @@ use crate::error::{Error, Result};
 use crate::frame::{FrameHeader, Parsed};
 use crate::sequence::Sequence;
 use crate::stream;
+use crate::test_support::{AIRBNB, jpeg_luma, psnr};
 
 /** Spec indices the table checks compare against, named here because the decoder itself does not name them. */
 const BLOCK_32X32: usize = 9;
 const TX_8X8: usize = 1;
 const TX_32X16: usize = 10;
 
-/** The Airbnb CDN AVIF: 240x180, 8-bit 4:2:0. */
-const AIRBNB: &[u8] = include_bytes!("../../tests/fixtures/airbnb-240.avif");
 /** Official AVIF test vectors: a clap-cropped 8-bit 4:2:0 file, 4:4:4, monochrome, and a still picture. */
 const CHIMERA_8BIT: &[u8] = include_bytes!("../../tests/fixtures/chimera-8bit.avif");
 const MEXICO_444: &[u8] = include_bytes!("../../tests/fixtures/mexico-yuv444.avif");
@@ -272,32 +271,6 @@ fn a_tile_group_splits_into_sized_tiles() {
         assert_eq!(tiles[1].data, &[0xCC]);
     })
     .unwrap();
-}
-
-/** The JPEG of the Airbnb picture, which the AVIF fixture was made from. It is decoded only here, to check the reconstruction against it. */
-const AIRBNB_JPEG: &[u8] = include_bytes!("../../tests/fixtures/airbnb-240.jpg");
-
-/** Peak signal-to-noise ratio of two equal-length 8-bit planes, in decibels. */
-fn psnr(got: &[f64], want: &[f64]) -> f64 {
-    let mse = got
-        .iter()
-        .zip(want)
-        .map(|(g, w)| (g - w).powi(2))
-        .sum::<f64>()
-        / got.len() as f64;
-    10.0 * (255.0f64 * 255.0 / mse).log10()
-}
-
-/** The luma of the JPEG as full-range Y (JFIF weights), one value per picture sample in raster order, with the picture's width and height. */
-fn jpeg_luma() -> (Vec<f64>, usize, usize) {
-    let mut decoder = jpeg_decoder::Decoder::new(AIRBNB_JPEG);
-    let rgb = decoder.decode().expect("the Airbnb JPEG decodes");
-    let info = decoder.info().expect("the JPEG has a header");
-    let luma = rgb
-        .chunks_exact(3)
-        .map(|p| 0.299 * f64::from(p[0]) + 0.587 * f64::from(p[1]) + 0.114 * f64::from(p[2]))
-        .collect();
-    (luma, usize::from(info.width), usize::from(info.height))
 }
 
 /** The Airbnb picture's luma, reconstructed before any loop filter, is within 25 dB of the JPEG of the same picture and has the same mean brightness. The JPEG is itself lossy, so this is a plausibility bound, not an exact match. */
