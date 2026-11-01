@@ -17,6 +17,18 @@ impl Plane {
         }
     }
 
+    /** The width of the grid in samples. */
+    #[cfg(test)]
+    pub(crate) fn width(&self) -> usize {
+        self.width
+    }
+
+    /** The height of the grid in samples. */
+    #[cfg(test)]
+    pub(crate) fn height(&self) -> usize {
+        self.height
+    }
+
     /** The sample at (x, y), widened to i32 for the predictors. Callers stay inside the grid, which the superblock padding guarantees. */
     pub(crate) fn get(&self, x: usize, y: usize) -> i32 {
         i32::from(self.data[y * self.width + x])

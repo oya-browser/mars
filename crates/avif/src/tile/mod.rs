@@ -27,11 +27,11 @@ mod tx_type;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use constants::{MAX_LOOP_FILTER, MI_SIZE};
+pub(crate) use constants::{MAX_LOOP_FILTER, MI_SIZE, SGRPROJ_PRJ_BITS};
 pub(crate) use grid::MiInfo;
 pub(crate) use state::FrameState;
 pub(crate) use tables::{
-    NUM_4X4_BLOCKS_HIGH, NUM_4X4_BLOCKS_WIDE, SUBSAMPLED_SIZE, TX_HEIGHT, TX_WIDTH,
+    NUM_4X4_BLOCKS_HIGH, NUM_4X4_BLOCKS_WIDE, SGR_PARAMS, SUBSAMPLED_SIZE, TX_HEIGHT, TX_WIDTH,
 };
 
 use crate::error::{Error, Result};
