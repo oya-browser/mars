@@ -1,6 +1,7 @@
 /** Output (spec 7.18 and the AVIF colour rules): crops the reconstructed planes to the picture, upsamples chroma, converts YUV to 8-bit RGBA with the picture's matrix and range, scales deeper samples down to 8 bits, and takes alpha from the alpha item when there is one. */
 mod matrix;
 
+use crate::error::{Error, Result};
 use crate::recon::Plane;
 use crate::sequence::Sequence;
 use matrix::{Matrix, Range};
@@ -17,13 +18,13 @@ pub(crate) struct Rect {
     pub(crate) h: usize,
 }
 
-/** The RGBA rows of the rectangle `rect` of a decoded frame. Chroma of 4:2:0 and 4:2:2 is replicated across the samples it covers (nearest-sample upsampling). */
+/** The RGBA rows of the rectangle `rect` of a decoded frame. Chroma of 4:2:0 and 4:2:2 is replicated across the samples it covers (nearest-sample upsampling). An empty rectangle or one that leaves the frame's index range is Malformed. */
 pub(crate) fn rgba(
     seq: &Sequence,
     rect: Rect,
     planes: &[Plane; 3],
     alpha: Option<&Plane>,
-) -> Vec<u8> {
+) -> Result<Vec<u8>> {
     let color = &seq.color;
     let range = Range {
         full: color.color_range,
@@ -34,18 +35,19 @@ pub(crate) fn rgba(
         usize::from(color.subsampling_x),
         usize::from(color.subsampling_y),
     );
-    let last = (
-        (rect.x + rect.w - 1) >> sub_x,
-        (rect.y + rect.h - 1) >> sub_y,
-    );
     let layout = Layout {
         sub_x,
         sub_y,
         mono: seq.color.num_planes() == 1,
         matrix,
-        last,
+        last: last_chroma(rect, sub_x, sub_y)?,
     };
-    let mut out = Vec::with_capacity(rect.w * rect.h * 4);
+    let out_len = rect
+        .w
+        .checked_mul(rect.h)
+        .and_then(|px| px.checked_mul(4))
+        .ok_or(Error::Limit("output size"))?;
+    let mut out = Vec::with_capacity(out_len);
     for y in rect.y..rect.y + rect.h {
         for x in rect.x..rect.x + rect.w {
             let [r, g, b] = pixel(planes, (x, y), layout, range);
@@ -53,7 +55,23 @@ pub(crate) fn rgba(
             out.extend_from_slice(&[r, g, b, a]);
         }
     }
-    out
+    Ok(out)
+}
+
+/** The last chroma column and row the rectangle reads, after subsampling. A rectangle with no samples has no last sample, so it is refused. */
+fn last_chroma(rect: Rect, sub_x: usize, sub_y: usize) -> Result<(usize, usize)> {
+    let last_x = last_index(rect.x, rect.w)?;
+    let last_y = last_index(rect.y, rect.h)?;
+    Ok((last_x >> sub_x, last_y >> sub_y))
+}
+
+/** The index of the final sample of a run of `len` samples starting at `start`, with every step checked. */
+fn last_index(start: usize, len: usize) -> Result<usize> {
+    start
+        .checked_add(len)
+        .and_then(|end| end.checked_sub(1))
+        .filter(|_| len > 0)
+        .ok_or(Error::Malformed("empty output rectangle"))
 }
 
 /** How picture samples map to planes: the chroma subsampling, whether the picture is monochrome, and its matrix. */
@@ -127,7 +145,8 @@ fn to_byte(v: f64) -> u8 {
 /** A sample at `bit_depth` bits scaled to 8 bits, rounded. */
 fn scale_to_8(v: i32, bit_depth: u32) -> u8 {
     let max = (1u32 << bit_depth) - 1;
-    ((v as u32 * 255 + max / 2) / max) as u8
+    let code = v.clamp(0, max as i32) as u32;
+    ((code * 255 + max / 2) / max) as u8
 }
 
 #[cfg(test)]

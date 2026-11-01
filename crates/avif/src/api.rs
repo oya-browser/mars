@@ -19,7 +19,7 @@ pub struct Image {
 
 /** The output width and height, read from the container alone; no coded samples are copied or decoded. */
 pub fn dimensions(bytes: &[u8]) -> Result<(u32, u32)> {
-    Ok(container::open(bytes)?.output_size())
+    container::open(bytes)?.output_size()
 }
 
 /** Decode an AVIF file to 8-bit RGBA. The container, the AV1 headers and every tile are checked; the frame is then deblocked, deringed and restored, and the picture is converted with the colour information it carries. A clean-aperture crop with offsets, and a rotation or mirror, are refused as Unsupported. */
@@ -39,7 +39,7 @@ pub fn decode(bytes: &[u8]) -> Result<Image> {
         rect,
         &primary.planes,
         alpha.as_ref().map(|planes| &planes[0]),
-    );
+    )?;
     Ok(Image {
         width: rect.w as u32,
         height: rect.h as u32,
@@ -77,21 +77,33 @@ fn output_rect(picture: &Picture<'_>) -> Result<Rect> {
     if picture.rotation != 0 || picture.mirror.is_some() {
         return Err(Error::Unsupported("rotation or mirror"));
     }
-    let (w, h) = (picture.width as usize, picture.height as usize);
+    let (w, h) = (picture.width, picture.height);
     let Some(clap) = picture.clap else {
-        return Ok(Rect { x: 0, y: 0, w, h });
+        return Ok(Rect {
+            x: 0,
+            y: 0,
+            w: w as usize,
+            h: h as usize,
+        });
     };
     if clap.horiz_offset.0 != 0 || clap.vert_offset.0 != 0 {
         return Err(Error::Unsupported("clean aperture offset"));
     }
-    let cw = (clap.width.0 / clap.width.1).min(w as u32) as usize;
-    let ch = (clap.height.0 / clap.height.1).min(h as u32) as usize;
+    let cw = container::cropped_side(w, clap.width)? as usize;
+    let ch = container::cropped_side(h, clap.height)? as usize;
     Ok(Rect {
-        x: (w - cw) / 2,
-        y: (h - ch) / 2,
+        x: centred_offset(w as usize, cw)?,
+        y: centred_offset(h as usize, ch)?,
         w: cw,
         h: ch,
     })
+}
+
+/** The offset that centres a crop of `cropped` samples in a side of `side` samples. The crop never exceeds the side, so the subtraction is checked rather than trusted. */
+fn centred_offset(side: usize, cropped: usize) -> Result<usize> {
+    side.checked_sub(cropped)
+        .map(|rest| rest / 2)
+        .ok_or(Error::Malformed("cropped size"))
 }
 
 /** The frame must cover the picture the container declares; a mismatch means the item and its ispe disagree. Superres, which widens the frame after decoding, is not built, so a frame that uses it is refused. */

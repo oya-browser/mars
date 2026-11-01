@@ -55,6 +55,9 @@ impl<'a> BitReader<'a> {
 
     /** su(n): an n-bit two's complement value. */
     pub(crate) fn su(&mut self, n: u32) -> Result<i64> {
+        if n == 0 {
+            return Err(Error::Malformed("signed field width"));
+        }
         let value = self.f(n)? as i64;
         let sign = 1i64 << (n - 1);
         Ok(if value & sign != 0 {
@@ -83,7 +86,7 @@ impl<'a> BitReader<'a> {
     pub(crate) fn uvlc(&mut self) -> Result<u32> {
         let mut leading_zeros = 0u32;
         while !self.flag()? {
-            leading_zeros += 1;
+            leading_zeros = leading_zeros.saturating_add(1);
         }
         if leading_zeros >= UVLC_MAX_LEADING_ZEROS {
             return Ok(u32::MAX);

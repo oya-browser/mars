@@ -59,3 +59,23 @@ fn chroma_between_two_samples_is_interpolated_by_distance() {
     let value = chroma_at(&plane, (1, 0), layout);
     assert!((value - 125.0).abs() < 1e-9, "got {value}");
 }
+
+/** A rectangle with no samples has no last sample, and an origin that would overflow is refused too; neither wraps around to a huge index. */
+#[test]
+fn an_empty_or_overflowing_run_has_no_last_sample() {
+    use super::last_index;
+    use crate::error::Error;
+    assert_eq!(
+        last_index(0, 0),
+        Err(Error::Malformed("empty output rectangle"))
+    );
+    assert_eq!(
+        last_index(5, 0),
+        Err(Error::Malformed("empty output rectangle"))
+    );
+    assert_eq!(
+        last_index(usize::MAX, 2),
+        Err(Error::Malformed("empty output rectangle"))
+    );
+    assert_eq!(last_index(3, 4), Ok(6));
+}

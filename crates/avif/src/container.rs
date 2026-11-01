@@ -28,17 +28,20 @@ pub(crate) struct Picture<'a> {
 }
 
 impl Picture<'_> {
-    /** The size the picture is output at: the clean-aperture crop comes first, then a quarter-turn rotation swaps width and height. */
-    pub(crate) fn output_size(&self) -> (u32, u32) {
+    /** The size the picture is output at: the clean-aperture crop comes first, then a quarter-turn rotation swaps width and height. A crop that leaves a side empty is refused. */
+    pub(crate) fn output_size(&self) -> Result<(u32, u32)> {
         let (width, height) = match self.clap {
-            Some(c) => (cropped(self.width, c.width), cropped(self.height, c.height)),
+            Some(c) => (
+                cropped_side(self.width, c.width)?,
+                cropped_side(self.height, c.height)?,
+            ),
             None => (self.width, self.height),
         };
-        if IROT_ODD_TURNS.contains(&self.rotation) {
+        Ok(if IROT_ODD_TURNS.contains(&self.rotation) {
             (height, width)
         } else {
             (width, height)
-        }
+        })
     }
 
     /** The coded bytes of one item, such as the primary or alpha AV1 payload. */
@@ -103,9 +106,16 @@ pub(crate) fn open(file: &[u8]) -> Result<Picture<'_>> {
     Ok(picture)
 }
 
-/** A clean-aperture side: the fraction's integer part, never wider than the decoded side. */
-fn cropped(side: u32, fraction: (u32, u32)) -> u32 {
-    (fraction.0 / fraction.1).min(side)
+/** A clean-aperture side: the fraction's integer part, never wider than the decoded side. A zero denominator or a crop that leaves no samples is Malformed, so no later step divides by it or builds an empty picture. */
+pub(crate) fn cropped_side(side: u32, fraction: (u32, u32)) -> Result<u32> {
+    let whole = fraction
+        .0
+        .checked_div(fraction.1)
+        .ok_or(Error::Malformed("clap denominator"))?;
+    match whole.min(side) {
+        0 => Err(Error::Malformed("cropped size")),
+        cropped => Ok(cropped),
+    }
 }
 
 /** The first property that `pick` extracts a value from, if any. */

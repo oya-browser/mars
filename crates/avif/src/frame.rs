@@ -27,6 +27,8 @@ const SUPERRES_ROUND_DIV: u32 = 2;
 const MI_PIXEL_SHIFT: u32 = 3;
 const MI_ALIGN_PIXELS: u32 = 7;
 const MI_PAIR: u32 = 2;
+/** The largest tile log2 a 32-bit shift can express; bounds tile_log2 so a shift never overflows. */
+const MAX_TILE_LOG2: u32 = 31;
 /** Operating point bit tests: a point's idc has one temporal bit and one spatial bit per layer. */
 const SPATIAL_IDC_SHIFT: u32 = 8;
 
@@ -465,7 +467,7 @@ impl Geometry {
 /** tile_log2(blkSize, target): the smallest k with blkSize << k at least target. */
 fn tile_log2(blk_size: u32, target: u32) -> u32 {
     let mut k = 0u32;
-    while (blk_size << k) < target {
+    while k < MAX_TILE_LOG2 && (blk_size << k) < target {
         k += 1;
     }
     k
