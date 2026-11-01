@@ -64,7 +64,7 @@ pub(super) fn apply(
             style.transform_origin =
                 Some(super::individual::origin(value, style.font_size, context)?)
         }
-        "text-decoration" | "text-decoration-line" => {
+        "text-decoration-line" => {
             let none = value.split_whitespace().any(|part| part == "none");
             style.text_decoration_none = none;
             if none {
