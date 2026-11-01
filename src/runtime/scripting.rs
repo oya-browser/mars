@@ -52,6 +52,27 @@ const IMAGE_REQUEST_WALL: Duration = Duration::from_secs(5);
 pub(super) const SCRIPT_REQUEST_WALL: Duration = Duration::from_secs(3);
 /// Real time the first commit may spend on that settling, inside the navigation deadline.
 const SETTLE_WALL: Duration = Duration::from_millis(1500);
+/// Real time a person's navigation spends after its load event before it publishes: the page's
+/// timers and tasks run, its network answers do not wait here.
+const VISIBLE_SETTLE_WALL: Duration = Duration::from_millis(150);
+
+/** How much of a navigation's script work its commit waits for. A person's navigation publishes
+once its load event has run; an agent's waits for the page to settle, as it always has. */
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Settle {
+    /** Answers the requests, images and timers the load started before the page commits. */
+    Settled,
+    /** Publishes after the load event and its tasks. Requests and images the load started
+    continue on the idle schedule, which delivers each answer to the page as it lands. */
+    Visible,
+}
+
+impl Settle {
+    /** Whether the commit leaves the page's network requests and images to the idle schedule. */
+    pub(super) fn defers(self) -> bool {
+        self == Settle::Visible
+    }
+}
 /// V9 round trips one settle may make (requests and timer runs together).
 const SETTLE_STEPS: usize = 12;
 /// Timer callbacks one V9 timer run may make.
@@ -893,18 +914,20 @@ impl Runtime {
         until: Instant,
         virtual_end: f64,
     ) -> EngineResult<bool> {
-        self.settle_scripts_yielding(page, until, virtual_end, &mut || false)
+        self.settle_scripts_yielding(page, until, virtual_end, false, &mut || false)
     }
 
     /// `settle_scripts` that also stops before any step after the first once `yield_now` says a
     /// person or agent is waiting. One V9 step cannot be interrupted, so stopping between steps
     /// is what bounds how long input waits behind a page's background scripts. The first step
-    /// always runs, so a page keeps making progress however often input arrives.
+    /// always runs, so a page keeps making progress however often input arrives. With `defer`,
+    /// the page's requests and images stay queued for the idle schedule; its timers still run.
     pub(super) fn settle_scripts_yielding(
         &mut self,
         page: &mut Page,
         until: Instant,
         virtual_end: f64,
+        defer: bool,
         yield_now: &mut dyn FnMut() -> bool,
     ) -> EngineResult<bool> {
         let previous_opacity = super::animations::paint_effects(&page.scripting);
@@ -926,7 +949,7 @@ impl Runtime {
             let action = if page.scripting.scroll_pending {
                 page.scripting.scroll_pending = false;
                 json!({"kind":"event","event":"scroll"})
-            } else if !page.scripting.image_loading.pending.is_empty() {
+            } else if !defer && !page.scripting.image_loading.pending.is_empty() {
                 let responses = self.perform_image_requests(page, until)?;
                 if responses.iter().any(|response| {
                     page.document
@@ -941,7 +964,7 @@ impl Runtime {
             } else if page.scripting.load_pending {
                 page.scripting.load_pending = false;
                 json!({"kind":"event","event":"load"})
-            } else if !page.scripting.requests.is_empty() {
+            } else if !defer && !page.scripting.requests.is_empty() {
                 let requests = std::mem::take(&mut page.scripting.requests);
                 let responses = self.perform_requests(page, requests, until)?;
                 if responses.is_empty() {
@@ -974,15 +997,21 @@ impl Runtime {
         Ok(changed)
     }
 
-    /// The first settle after load: SETTLE_VIRTUAL_MS of virtual time within SETTLE_WALL.
+    /// The first settle after load: SETTLE_VIRTUAL_MS of virtual time within the settle's wall
+    /// budget. A visible settle defers the page's requests and images to the idle schedule.
     pub(super) fn settle_after_load(
         &mut self,
         page: &mut Page,
         deadline: Instant,
+        settle: Settle,
     ) -> EngineResult<bool> {
-        let until = deadline.min(Instant::now() + SETTLE_WALL);
+        let wall = match settle {
+            Settle::Settled => SETTLE_WALL,
+            Settle::Visible => VISIBLE_SETTLE_WALL,
+        };
+        let until = deadline.min(Instant::now() + wall);
         let end = page.scripting.clock_ms + SETTLE_VIRTUAL_MS;
-        self.settle_scripts(page, until, end)
+        self.settle_scripts_yielding(page, until, end, settle.defers(), &mut || false)
     }
 
     /// Perform a batch of script requests; beacons are sent and expect no answer. Requests start
@@ -1135,7 +1164,7 @@ impl Runtime {
         page.scripting.last_tick = now;
         let end = page.scripting.clock_ms + elapsed.min(TICK_MAX_VIRTUAL_MS);
         let changed = if now < page.scripting.awake_until {
-            self.settle_scripts_yielding(&mut page, now + TICK_WALL, end, yield_now)?
+            self.settle_scripts_yielding(&mut page, now + TICK_WALL, end, false, yield_now)?
         } else {
             let previous = super::animations::paint_effects(&page.scripting);
             page.scripting.clock_ms = end;

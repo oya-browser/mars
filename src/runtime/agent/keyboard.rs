@@ -1,4 +1,5 @@
 /** Named native keys execute through V9 under the existing active-page, revision and ownership admission. */
+use super::super::scripting::Settle;
 use super::super::supervisor::Runtime;
 use crate::protocol::{EngineError, EngineResult};
 use serde_json::{Value, json};
@@ -39,9 +40,11 @@ impl Runtime {
             &mut page,
             json!({"kind":"keyboard","key":"escape","target":target}),
         )?;
-        let changed = self
-            .settle_after_load(&mut page, Instant::now() + crate::constants::WEB_TIMEOUT)?
-            || step.changed;
+        let changed = self.settle_after_load(
+            &mut page,
+            Instant::now() + crate::constants::WEB_TIMEOUT,
+            Settle::Settled,
+        )? || step.changed;
         // A key press is input even when its effect comes later from a timer.
         page.scripting.wake();
         let result = if changed {
@@ -86,9 +89,11 @@ impl Runtime {
             Err(error) if error.service.is_some() => return Err(error),
             Err(_) => return Ok(Err(revision)),
         };
-        let changed = self
-            .settle_after_load(&mut page, Instant::now() + crate::constants::WEB_TIMEOUT)?
-            || step.changed;
+        let changed = self.settle_after_load(
+            &mut page,
+            Instant::now() + crate::constants::WEB_TIMEOUT,
+            Settle::Settled,
+        )? || step.changed;
         let native = std::mem::take(&mut page.scripting.key_default);
         page.scripting.wake();
         let result = if changed {

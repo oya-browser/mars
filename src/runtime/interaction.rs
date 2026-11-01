@@ -1,6 +1,6 @@
 /** Human and agent controls share native targeting, validation and V9 event execution. */
 mod activation;
-use super::{page::Page, supervisor::Runtime};
+use super::{page::Page, scripting::Settle, supervisor::Runtime};
 use crate::document::{DomChange, Node};
 use crate::protocol::{EngineError, EngineResult, parameters};
 use serde::Deserialize;
@@ -126,7 +126,7 @@ impl Runtime {
         match self.script_step(page, action) {
             Ok(_) => {
                 let deadline = std::time::Instant::now() + crate::constants::WEB_TIMEOUT;
-                self.settle_after_load(page, deadline)?;
+                self.settle_after_load(page, deadline, Settle::Settled)?;
                 Ok(())
             }
             Err(error) if stops_operation(&error) => Err(error),
@@ -223,7 +223,7 @@ impl Runtime {
     fn run_click(&mut self, mut page: Page, node: &Node) -> EngineResult<Value> {
         let step = self.script_step(&mut page, json!({"kind":"click","target":node.local_id}))?;
         let deadline = std::time::Instant::now() + crate::constants::WEB_TIMEOUT;
-        let changed = self.settle_after_load(&mut page, deadline)? || step.changed;
+        let changed = self.settle_after_load(&mut page, deadline, Settle::Settled)? || step.changed;
         // A click is input even when its effect comes later (a handler that only sets a timer).
         page.scripting.wake();
         let result = if changed {
@@ -406,7 +406,7 @@ impl Runtime {
             Err(_) => return Ok(None),
         };
         let deadline = std::time::Instant::now() + crate::constants::WEB_TIMEOUT;
-        let changed = self.settle_after_load(&mut page, deadline)? || step.changed;
+        let changed = self.settle_after_load(&mut page, deadline, Settle::Settled)? || step.changed;
         let allowed = page.scripting.submit_allowed.take() == Some(form);
         page.scripting.wake();
         let result = if changed {
