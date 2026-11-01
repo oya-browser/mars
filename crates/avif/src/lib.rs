@@ -11,6 +11,9 @@ mod boxes;
 mod cdf_tables;
 mod constants;
 mod container;
+// The per-tile contexts are used by the block syntax, which is not built yet.
+#[allow(dead_code)]
+mod context;
 mod error;
 mod frame;
 mod iloc;
